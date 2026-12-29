@@ -1,7 +1,6 @@
 package com.ejemplo.cuerda;
 
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -9,6 +8,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.network.PacketDistributor;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -24,7 +24,8 @@ import java.util.UUID;
  * tienen peso y se mueven con física. Si un punto cae dentro de un bloque, se empuja
  * a la cara más cercana. Así la cuerda se enrolla y se dobla como una cuerda real,
  * y el nudo tampoco atraviesa bloques.
- * El servidor calcula la física y envía el movimiento a los clientes.
+ * El servidor calcula la física y envía la forma de las cuerdas a los clientes,
+ * que las dibujan con textura.
  */
 public final class Cuerda {
     /** Longitud máxima de cada tramo, desde el jugador hasta el nudo, en bloques. */
@@ -55,8 +56,6 @@ public final class Cuerda {
     private static final double TIRON_MAX = 0.5;
     /** Distancia extra al empujar un punto fuera de un bloque, para no quedar pegado. */
     private static final double EPS = 0.01;
-    /** Partículas por segmento al dibujar. */
-    private static final int PUNTOS_POR_SEGMENTO = 2;
 
     /** Cada jugador apunta a su nudo. */
     private static final Map<UUID, Nudo> NUDO_DE = new HashMap<>();
@@ -127,6 +126,8 @@ public final class Cuerda {
 
     /** Llamado una vez por tick del servidor. */
     public static void tick(MinecraftServer servidor) {
+        List<List<Vec3>> instantanea = new ArrayList<>();
+
         for (Nudo nudo : NUDOS) {
             List<ServerPlayer> activos = new ArrayList<>();
             for (UUID id : nudo.jugadores) {
@@ -176,11 +177,12 @@ public final class Cuerda {
                     p.setDeltaMovement(p.getDeltaMovement().add(tiron));
                     p.connection.send(new ClientboundSetEntityMotionPacket(p));
                 }
-                dibujarTramo(nivel, anclas[i], tramos[i], nudo.centro);
+                instantanea.add(polilinea(anclas[i], tramos[i], nudo.centro));
             }
-            nivel.sendParticles(ParticleTypes.FLAME,
-                    nudo.centro.x, nudo.centro.y, nudo.centro.z, 2, 0.05, 0.05, 0.05, 0);
         }
+
+        // Se envía siempre, incluso vacío, para que los clientes borren las cuerdas que ya no existen.
+        Red.CANAL.send(PacketDistributor.ALL.noArg(), new PaqueteCuerdas(instantanea));
     }
 
     /** Verlet: cada punto sigue su velocidad implícita (posición - anterior) más la gravedad. */
@@ -300,20 +302,14 @@ public final class Cuerda {
         return p.position().add(0, ALTURA_ANCLA, 0);
     }
 
-    private static void dibujarTramo(ServerLevel nivel, Vec3 ancla, Tramo t, Vec3 centro) {
+    /** Forma de un tramo para el cliente: jugador, puntos y nudo, en orden. */
+    private static List<Vec3> polilinea(Vec3 ancla, Tramo t, Vec3 centro) {
         List<Vec3> pts = new ArrayList<>(SEGMENTOS + 1);
         pts.add(ancla);
         for (Vec3 p : t.pts) {
             pts.add(p);
         }
         pts.add(centro);
-        for (int i = 0; i < pts.size() - 1; i++) {
-            Vec3 a = pts.get(i);
-            Vec3 b = pts.get(i + 1);
-            for (int j = 0; j < PUNTOS_POR_SEGMENTO; j++) {
-                Vec3 p = a.lerp(b, (double) j / PUNTOS_POR_SEGMENTO);
-                nivel.sendParticles(ParticleTypes.SMOKE, p.x, p.y, p.z, 1, 0, 0, 0, 0);
-            }
-        }
+        return pts;
     }
 }

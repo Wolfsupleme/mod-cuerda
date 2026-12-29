@@ -9,5 +9,6 @@ public class CuerdaMod {
 
     public CuerdaMod() {
         MinecraftForge.EVENT_BUS.register(new EventosCuerda());
+        Red.registrar();
     }
 }
