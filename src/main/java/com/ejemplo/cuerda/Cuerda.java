@@ -17,8 +17,10 @@ import java.util.UUID;
 
 /**
  * Cuerda 3D con un nudo central. Cada jugador se conecta al nudo con un tramo
- * de 2 bloques (máximo 4 jugadores). El nudo es un punto libre que se mueve con
- * la tensión. El servidor calcula la física y envía el movimiento a los clientes.
+ * de 2 bloques (máximo 4 jugadores). El nudo tiene masa propia y se mueve con
+ * la tensión. Cuando un tramo se estira, se frena la velocidad que lo estira
+ * (con un poco de rebote), así que la cuerda oscila como péndulo.
+ * El servidor calcula la física y envía el movimiento a los clientes.
  */
 public final class Cuerda {
     /** Longitud de cada tramo, desde el jugador hasta el nudo, en bloques. */
@@ -26,10 +28,14 @@ public final class Cuerda {
     /** Máximo de jugadores (tramos) en un mismo nudo. */
     public static final int MAX_JUGADORES = 4;
 
-    /** Qué tan fuerte tira un tramo al estirarse. */
+    /** Masa de cada jugador. Igual para todos por ahora. */
+    private static final double MASA_JUGADOR = 1.0;
+    /** Masa del nudo. Menor que la de un jugador, para que se mueva más. */
+    private static final double MASA_NUDO = 0.5;
+    /** Rebote al tensarse: 0 = sin rebote, 1 = rebote completo. */
+    private static final double REBOTE = 0.3;
+    /** Corrección suave de posición para que la cuerda no se estire con el tiempo. */
     private static final double RIGIDEZ = 0.25;
-    /** Qué tanto frena la velocidad de separación. */
-    private static final double AMORTIGUACION = 0.5;
     /** Fricción del nudo: fracción de su velocidad que conserva cada tick. */
     private static final double FRENO_NUDO = 0.9;
     /** Gravedad que actúa sobre el nudo, en bloques por tick. */
@@ -125,13 +131,23 @@ public final class Cuerda {
                     double estiramiento = dist - LONGITUD;
                     if (estiramiento > 0) {
                         Vec3 vp = p.getDeltaMovement();
-                        // Velocidad con la que el tramo se estira (positiva = crece).
-                        double ritmo = vk.subtract(vp).dot(u);
-                        double empuje = estiramiento * RIGIDEZ + Math.max(0, ritmo) * AMORTIGUACION;
-                        // Tira del jugador hacia el nudo, y el nudo hacia el jugador.
-                        p.setDeltaMovement(vp.add(u.scale(empuje * 0.5)));
+
+                        // Velocidad con la que el tramo se está estirando (positiva = se alarga).
+                        double vrel = vk.subtract(vp).dot(u);
+                        if (vrel > 0) {
+                            // Impulso que frena el estiramiento, con rebote REBOTE.
+                            // Se reparte según la masa: el más liviano se mueve más.
+                            double impulso = (1 + REBOTE) * vrel / (1 / MASA_JUGADOR + 1 / MASA_NUDO);
+                            vp = vp.add(u.scale(impulso / MASA_JUGADOR));
+                            vk = vk.subtract(u.scale(impulso / MASA_NUDO));
+                        }
+
+                        // Corrección suave de posición, para que el tramo no se alargue con el tiempo.
+                        vp = vp.add(u.scale(estiramiento * RIGIDEZ));
+                        vk = vk.subtract(u.scale(estiramiento * RIGIDEZ * 0.5));
+
+                        p.setDeltaMovement(vp);
                         p.connection.send(new ClientboundSetEntityMotionPacket(p));
-                        vk = vk.subtract(u.scale(empuje * 0.5));
                     }
                 }
                 dibujarTramo(nivel, ancla, k);
