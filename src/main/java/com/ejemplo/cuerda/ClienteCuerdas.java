@@ -129,7 +129,7 @@ public final class ClienteCuerdas {
                 .uv(u, (float) v)
                 .overlayCoords(OverlayTexture.NO_OVERLAY)
                 .uv2(luz)
-                .normal(pose, (float) normal.x, (float) normal.y, (float) normal.z)
+                .normal(pose.normal(), (float) normal.x, (float) normal.y, (float) normal.z)
                 .endVertex();
     }
 }
